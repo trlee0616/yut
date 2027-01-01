@@ -295,7 +295,8 @@ function create({names,faces,size,back,off,map='none'}){
     cur:0,turn:0,traps:{},pouch:[],doors:map==='door'?[7,17]:[],rank:[],final:false,opts:{size,back},off:off||[]};
   if(map==='mine')for(let i=0;i<3;i++)S.traps[vacant(S)]=-1; // 주인 -1: 누구나 밟는 지뢰
   if(map==='pouch')for(let i=0;i<3;i++)S.pouch.push(vacant(S));
-  S.cur=Math.floor(R()*names.length);begin(S);return S}
+  S.teams=mix(S.teams);S.teams.forEach(t=>t.cnt=R()<.5?1:0); // 차례 순서를 섞는다. 둘이 한 팀이면 누가 먼저 둘지도 무작위
+  begin(S);return S}
 const used=S=>new Set([...S.teams.flatMap(t=>t.p.map(p=>p.n)),...Object.keys(S.traps).map(Number),...(S.pouch||[]),...(S.doors||[])]);
 function vacant(S,not){const u=used(S);return one(g(S).nodes.filter(n=>!BIG.includes(n)&&n!==not&&!u.has(n)))}
 function begin(S){const t=me(S);S.turn++;t.cnt=(t.cnt||0)+1; // cnt: 이 팀의 몇 번째 차례인지 (온라인에서 팀원이 번갈아 둔다)
@@ -555,7 +556,7 @@ function drawBoard(){build();const ts=teamsNow(),n=ts.length,size=ts[0].p.length
       if(main){el.setAttribute('tabindex',0);el.setAttribute('role','button');el.setAttribute('aria-label',`${t.name} ${p.n?nm(p.n)+' 자리 말':'새 말'}${g>1&&p.n?` ${g}개`:''}`)}else{el.removeAttribute('tabindex');el.removeAttribute('role');el.removeAttribute('aria-label')}
       el.querySelector('.halo').style.display=main||p.n===0?'':'none'})});
   const put=(k,h)=>`<g transform="translate(${XY[k]})">${h}</g>`,doors=S?S.doors||[]:mapNow()==='door'?[7,17]:[];
-  $('traps').innerHTML=doors.map(k=>put(k,GATE)).join('')+(S?(S.pouch||[]).map(k=>put(k,BAG)).join('')+Object.entries(S.traps).map(([k,t])=>t<0?put(k,BOMB):`<g class="tc${ts[t].face}" transform="translate(${XY[k]})"><circle r="${[5,10,15,23].includes(+k)?28:18}" fill="var(--t)"/><ellipse cy="2" rx="13" ry="8" fill="#1a0f0c"/></g>`).join(''):'');
+  $('traps').innerHTML=doors.map(k=>put(k,GATE)).join('')+(S?(S.pouch||[]).map(k=>put(k,BAG)).join('')+Object.entries(S.traps).map(([k,t])=>t<0?put(k,BOMB):`<g class="tc${ts[t].face}" transform="translate(${XY[k]})"><circle r="${[5,10,15,23].includes(+k)?42:36}" fill="var(--t)" stroke="#0d2b2a" stroke-width="3"/><circle r="${[5,10,15,23].includes(+k)?33:28}" fill="#1a0f0c"/></g>`).join(''):'');
   const seen=new Map();vis.forEach(o=>{const k=o.to;if(!seen.has(k))seen.set(k,o)});
   $('dests').innerHTML=[...seen.values()].map(o=>{const [x,y]=XY[o.to===99?20:o.to];return `<g class="dest tc${E.me(S).face}" data-to="${o.to}"><circle class="ring" cx="${x}" cy="${y}" r="${o.tag==='완주'?44:38}"/></g>`}).join('')
     +(act==='target'&&S.aug==='trap'?tg.map(({n})=>{const [x,y]=XY[n];return `<g class="dest tc${E.me(S).face}" data-n="${n}" tabindex="0" role="button" aria-label="${nm(n)} 자리에 함정"><circle class="ring" cx="${x}" cy="${y}" r="24"/></g>`}).join(''):'');
@@ -659,7 +660,7 @@ function pickMap(){let pool=mapsOn();if(pool.length>1)pool=pool.filter(m=>m.id!=
   const map=set.map!=='random'?set.map:pool.length?pool[Math.random()*pool.length|0].id:'none';set.was=map;mapEdit=false;return map}
 async function start(){if(busy)return;const names=Array.from({length:set.n},(_,i)=>set.names[i].trim()||NAMES[i]),map=pickMap();
   S=E.create({names,size:set.size,back:set.back,off:set.off,map});undo=null;focus=null;await intro()}
-async function intro(){const map=S.map;$('msg').textContent=`${E.me(S).name}부터 시작해요.`;draw();
+async function intro(){const map=S.map;$('msg').textContent=`순서: ${S.teams.map(t=>t.name).join(' → ')}`;draw();
   busy=true;see();drawLock();sound('hit');const m=E.M[map];
   await reveal({cls:'tc0',top:'<p>이번 판의 맵</p>',pic:'m_'+map,name:m.name,d:m.d,tip:'화면을 누르면 바로 시작해요',ms:5000});busy=false;draw()}
 /* 맵이나 증강을 화면 가득 한 번 보여 준다. 누르면 바로 넘어간다 */
@@ -691,7 +692,8 @@ function tap(t,i){if(busy||!S||!myTurn())return;const n=S.teams[t].p[i].n;
   if(S.phase==='target'){const ok=E.targets(S).some(x=>x.t===t&&x.n===n)||(S.aug==='swap'&&t===S.cur&&n>0);if(ok)hitTarget({t,n});return}
   if(S.phase!=='move')return;
   if(t!==S.cur)return tapDest(n);
-  const o=E.options(S,S.sel).filter(o=>o.from===n);
+  const all=E.options(S,S.sel);if(focus!==null&&focus!==n&&all.some(o=>o.from===focus&&o.to===n))return tapDest(n); // 갈 칸에 내 말이 있으면 그 말을 눌러 업는다
+  const o=all.filter(o=>o.from===n);
   if(o.length===1)go(o[0]);
   else if(o.length>1){focus=focus===n?null:n;draw()}
   else tapDest(n)}
