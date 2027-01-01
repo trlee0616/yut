@@ -236,8 +236,9 @@ function step(G,n,prev,first,cut){
   return G.N[n]}
 function ahead(n,k,cut,G=SHORT){const path=[];let prev=null,c=n;
   for(let i=0;i<k;i++){const x=step(G,c,prev,i===0,cut);path.push(x);if(x===99)break;prev=c;c=x}return path}
-function behind(G,p,k){const path=[],tr=[...p.tr];let c=p.n;
-  for(let i=0;i<k;i++){const was=c;c=tr.length?tr.pop():G.back[c];path.push(c);if(was===1)break}return {path,tr}}
+/* past: 출발점을 넘어 찌모 쪽으로 계속 물러난다 (후진도 실력). 빽도는 출발점에서 멈춘다 */
+function behind(G,p,k,past){const path=[],tr=[...p.tr];let c=p.n;
+  for(let i=0;i<k;i++){const was=c;c=tr.length?tr.pop():G.back[c];path.push(c);if(was===1&&!past)break}return {path,tr}}
 function nextBig(G,n){let prev=null,c=n,first=true;const path=[];do{const x=step(G,c,prev,first,false);path.push(x);prev=c;c=x;first=false}while(!BIG.includes(c));return path}
 
 const score=(t,S)=>{const L=g(S).left;return t.p.reduce((s,p)=>s+L[0]-L[p.n],0)};
@@ -264,12 +265,12 @@ const M=Object.fromEntries(MAPS.map(m=>[m.id,m]));
 const AUG=[
  {id:'mo',name:'모 아니면 도',d:'이번 턴 윷은 모 아니면 도만 나온다.'},
  {id:'han',name:'한 끗 차이',d:'움직인 말이 상대 말과 한 칸 차이면 그 칸으로 가서 잡는다.',ok:S=>foes(S).some(onb)},
- {id:'dbl',name:'묻고 더블로 가',d:'이번 턴은 쉰다. 다음 턴에 두 번 던져 하나를 고르고 2배로 간다.',ok:S=>!S.x2},
+ {id:'dbl',name:'묻고 더블로 가',d:'이번 턴은 쉰다. 다음 턴에 두 번 던져 하나를 고르고 그 윷만 2배로 간다.',ok:S=>!S.x2},
  {id:'cata',name:'대격변',d:'모든 팀의 말 위치를 통째로 맞바꾸고 던진다. 3팀 이상이면 무작위로 바뀐다.',ok:S=>S.teams.some(onb)},
  {id:'geol',name:'도찐개찐',d:'도나 개가 나오면 걸로 친다.'},
  {id:'dum',name:'덤이요',d:'이번 턴 모든 이동이 한 칸씩 늘어난다.'},
  {id:'up',name:'선재 업고 튀어',d:'새 말을 낼 때 두 개를 한꺼번에 업고 나온다.',ok:S=>homes(me(S))>1},
- {id:'rev',name:'후진도 실력',d:'이번 턴 말을 뒤로도 움직일 수 있다.',ok:S=>onb(me(S))},
+ {id:'rev',name:'후진도 실력',d:'이번 턴 말을 뒤로도 움직일 수 있다. 출발점을 넘어 찌모 쪽으로도 간다.',ok:S=>onb(me(S))},
  {id:'shield',name:'무지개 반사',d:'다다음 내 턴까지, 우리 말을 잡으러 온 말이 대신 잡힌다.',ok:S=>!me(S).shield},
  {id:'swap',name:'역지사지',d:'내 말과 상대 말의 자리를 맞바꾸고 던진다.',ok:S=>onb(me(S))&&foes(S).some(onb)&&targets({...S,aug:'swap',pick1:null}).length>0},
  {id:'push',name:'응, 돌아가',d:'상대 말 하나를 뒤로 3칸 보내고 던진다.',ok:S=>foes(S).some(onb)},
@@ -286,7 +287,7 @@ const AUG=[
  {id:'last',name:'아직 한 발 남았다',d:'꼴찌 팀에게만 나온다. 윷을 두 번 던진다.',ok:isLast},
 ];
 const A=Object.fromEntries(AUG.map(a=>[a.id,a]));
-A.dbl2={id:'dbl2',name:'묻고 더블로 가!',d:'지난 턴에 쉰 값! 두 번 던져 하나를 고르고 2배로 간다.'};
+A.dbl2={id:'dbl2',name:'묻고 더블로 가!',d:'지난 턴에 쉰 값! 두 번 던져 하나를 고르고 2배로 간다. 더 던진 윷은 그대로 간다.'};
 
 /* 판 시작과 차례 */
 function create({names,faces,size,back,off,map='none'}){
@@ -305,7 +306,7 @@ function begin(S){const t=me(S);S.turn++;t.cnt=(t.cnt||0)+1; // cnt: 이 팀의 
 function show(S){const t=me(S);t.seen??={};S.offer=deal(S);t.last=S.offer;S.offer.forEach(id=>t.seen[id]=(t.seen[id]||0)+1)}
 /* 한 번 나온 증강은 같은 팀에게 다시 내지 않는다. 처음 보는 증강이 모자랄 때만 나왔지만 안 고른 것, 이미 고른 것 순으로 채운다 */
 function deal(S){const t=me(S),fit=a=>!a.ok||a.ok(S),n=S.map==='three'?3:2;
-  const rare=R()<.5; // 판을 뒤집는 대격변은 천천히 나온다
+  const rare=R()<(S.map==='three'?.89:.5); // 판을 뒤집는 대격변은 천천히 나온다. 3장씩 나오는 맵에서는 실제 등장률이 절반이 되도록 더 자주 뺀다
   let c=AUG.filter(a=>fit(a)&&!S.off.includes(a.id)&&!(rare&&a.id==='cata'));
   if(c.length<n)c=AUG.filter(fit);
   const w=a=>(t.seen[a.id]||0)+(t.last.includes(a.id)?.5:0);
@@ -375,7 +376,8 @@ function toss(S){const was=roll(S),ev=[];let k=was;
   if(S.aug==='geol'&&(k==='do'||k==='gae'))k='geol';
   S.throws--;
   if(S.need){S.pool.push(k);if(S.pool.length===S.need){S.need=0;S.phase='pick'}}
-  else{gain(S,k,S.x2?2:1);if(S.aug==='again'&&S.first&&(k==='do'||k==='gae'))S.throws++;S.first=false;flow(S,ev)}
+  else{gain(S,k,1); // 2배는 처음 두 번 중 고른 윷에만. 잡기나 윷·모로 더 던진 것은 그대로 간다
+    if(S.aug==='again'&&S.first&&(k==='do'||k==='gae'))S.throws++;S.first=false;flow(S,ev)}
   return {was,k,sticks:sticksOf(was),ev}}
 function gain(S,k,m){S.res.push({k,m});if(k==='yut'||k==='mo'||(k==='gae'&&S.map==='dog'))S.throws++}
 function pick(S,i){const ev=[];gain(S,S.pool[i],S.x2?2:1);S.pool=[];S.first=false;flow(S,ev);return ev}
@@ -390,7 +392,7 @@ function options(S,ri){const r=S.res[ri],t=me(S),G=g(S),out=[];if(!r)return out;
     if(base<0){if(n){const b=behind(G,p,-base*r.m);out.push({ids,from:n,path:b.path,tr:b.tr,back:true})}continue}
     let k=base*r.m+(S.aug==='dum'?1:0);if(n===0&&S.aug==='half')k*=2;
     out.push({ids,from:n,path:ahead(n,k,S.aug==='cut',G)});
-    if(n&&S.aug==='rev'){const b=behind(G,p,k);if(b.path.length===k)out.push({ids,from:n,path:b.path,tr:b.tr,back:true})}
+    if(n&&S.aug==='rev'){const b=behind(G,p,k,true);out.push({ids,from:n,path:b.path,tr:b.tr,back:true})}
   }
   return out.map(o=>{const to=o.path.at(-1),there=f=>to<99&&f.p.some(p=>p.n===to),foe=foes(S).filter(there),hole=S.traps[to];
     return {...o,to,tag:to===99?'완주':hole===-1?'지뢰':hole!==undefined&&hole!==S.cur?'함정':foe.some(f=>f.shield)?'잡힘':foe.length?'잡기':there(t)&&to!==o.from?'업기':S.doors?.includes(to)?'문':S.pouch?.includes(to)?'복':''}})}
